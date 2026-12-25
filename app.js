@@ -71,7 +71,7 @@ const group = id => S.groups.find(g => g.id === id);
 const members = g => g.id === 'direct' ? Object.keys(S.people) : g.members;
 const log = t => { S.log.unshift({ t: Date.now(), text: t }); S.log.length = Math.min(S.log.length, 1000); };
 const opts = (list, sel) => list.map(x => { const [v, l] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`; }).join('');
-const balText = v => v > 0 ? `<b class="pos">gets ${money(v)}</b>` : v < 0 ? `<b class="neg">owes ${money(-v)}</b>` : '<span class="muted">settled</span>';
+const balText = v => v > 0 ? `<b class="pill pos">gets ${money(v)}</b>` : v < 0 ? `<b class="pill neg">owes ${money(-v)}</b>` : '<span class="muted">✅ settled</span>';
 function toast(t) { const d = $('#toast'); d.textContent = t; d.className = 'show'; setTimeout(() => d.className = '', 2200); }
 function modal(title, html, onSave, extra) {
   const d = $('#dlg');
@@ -85,37 +85,39 @@ function download(fname, text, type = 'application/json') { const a = document.c
 function pickFile(cb) { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { cb(JSON.parse(await i.files[0].text())); } catch { alert('That file could not be read.'); } }; i.click(); }
 
 /* ---------- views ---------- */
+const ICONS = { Food: '🍕', Groceries: '🛒', Rent: '🏠', Utilities: '💡', Travel: '✈️', Transport: '🚕', Entertainment: '🎬', Shopping: '🛍️', Health: '💊', Other: '✨', Payment: '🤝' };
+const avatar = n => `<span class="avatar" style="--h:${[...n].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) % 360}">${esc(n[0] || '?')}</span>`;
 function expRow(e) {
   const mine = (e.payers[S.me] || 0) - (e.shares[S.me] || 0);
   const who = Object.keys(e.payers).map(name).join(', ');
   const sub = e.cat === 'Payment' ? `${who} paid ${Object.keys(e.shares).map(name).join(', ')}` : `${who} paid ${money(e.amt)}`;
-  return `<button class="row" data-a="exp" data-id="${e.id}"><span class="date">${new Date(e.date + 'T00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</span><span class="grow"><b>${esc(e.desc)}</b><small>${esc(sub)} · ${esc(group(e.gid)?.name)}${e.repeat ? ' · ↻ ' + e.repeat : ''}${e.receipt ? ' · 📎' : ''}</small></span><span class="${mine > 0 ? 'pos' : mine < 0 ? 'neg' : 'muted'}">${mine ? (mine > 0 ? '+' : '−') + money(Math.abs(mine)) : '–'}</span></button>`;
+  return `<button class="row" data-a="exp" data-id="${e.id}"><span class="emoji">${ICONS[e.cat] || '✨'}</span><span class="grow"><b>${esc(e.desc)}</b><small>${esc(sub)}</small><small>${new Date(e.date + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · ${esc(group(e.gid)?.name)}${e.repeat ? ' · ↻ ' + e.repeat : ''}${e.receipt ? ' · 📎' : ''}</small></span><span class="amt ${mine > 0 ? 'pos' : mine < 0 ? 'neg' : 'muted'}"><small>${mine > 0 ? 'you lent' : mine < 0 ? 'you borrowed' : 'not yours'}</small>${mine ? money(Math.abs(mine)) : '–'}</span></button>`;
 }
 function expList(gid) {
   const q = view.q.toLowerCase();
   const l = live(gid).filter(e => !q || [e.desc, e.cat, e.note, e.date, group(e.gid)?.name, ...Object.keys(e.shares).map(name)].join(' ').toLowerCase().includes(q)).sort((a, b) => b.date.localeCompare(a.date) || b.upd - a.upd);
-  return l.length ? l.map(expRow).join('') : '<p class="empty">No expenses yet. Tap ＋ to add one.</p>';
+  return l.length ? l.map(expRow).join('') : '<p class="empty">🧾 Nothing to split yet.<br>Chai, cab or dinner? Add the first one!</p>';
 }
 const search = () => `<input id="q" type="search" placeholder="Search expenses, notes, people, dates" value="${esc(view.q)}">`;
-const debtRow = d => `<div class="row"><span class="grow">${esc(name(d.from))} → ${esc(name(d.to))}<small>${esc(group(d.gid)?.name)}</small></span><b>${money(d.amt)}</b><button data-a="settle" data-g="${d.gid}" data-f="${d.from}" data-t="${d.to}" data-v="${d.amt}">Settle</button></div>`;
+const debtRow = d => `<div class="row">${avatar(S.people[d.from]?.name || '?')}<span class="grow">${esc(name(d.from))} → ${esc(name(d.to))}<small>${esc(group(d.gid)?.name)}</small></span><b>${money(d.amt)}</b><button data-a="settle" data-g="${d.gid}" data-f="${d.from}" data-t="${d.to}" data-v="${d.amt}">Settle</button></div>`;
 
 const VIEWS = {
   home() {
-    const b = Object.values(friendBal()), owed = b.filter(v => v > 0).reduce((a, v) => a + v, 0), owe = -b.filter(v => v < 0).reduce((a, v) => a + v, 0);
+    const b = Object.values(friendBal()), owed = b.filter(v => v > 0).reduce((a, v) => a + v, 0), owe = 0 - b.filter(v => v < 0).reduce((a, v) => a + v, 0);
     const d = allDebts().filter(x => x.from === S.me || x.to === S.me);
-    return `<section class="hero"><small>Total balance</small><h1>${money(owed - owe)}</h1><div><span>You are owed <b>${money(owed)}</b></span><span>You owe <b>${money(owe)}</b></span></div></section>${d.length ? '<h3>To settle</h3><div class="card">' + d.map(debtRow).join('') + '</div>' : ''}<h3>All expenses</h3>${search()}<div class="card" id="list">${expList()}</div>`;
+    return `<section class="hero"><small>Hey ${esc(S.people[S.me].first || S.people[S.me].name)} 👋 ${owed > owe ? "your gang owes you" : owe > owed ? "time to pay up" : "you're all square"}</small><h1>${money(Math.abs(owed - owe))}</h1><div><span>You get back <b>${money(owed)}</b></span><span>You owe <b>${money(owe)}</b></span></div></section>${d.length ? '<h3>To settle</h3><div class="card">' + d.map(debtRow).join('') + '</div>' : ''}<h3>All expenses</h3>${search()}<div class="card" id="list">${expList()}</div>`;
   },
   groups() {
     if (view.gid && group(view.gid)) return VIEWS.group(group(view.gid));
-    return `<div class="bar"><h3>Groups</h3><span><button data-a="import">Import shared</button> <button data-a="newgroup">＋ Group</button></span></div><div class="card">${S.groups.map(g => `<button class="row" data-a="open" data-id="${g.id}"><span class="avatar">${esc(g.name[0])}</span><span class="grow"><b>${esc(g.name)}</b><small>${members(g).length} members</small></span>${balText(nets(live(g.id))[S.me] || 0)}</button>`).join('')}</div>`;
+    return `<div class="bar"><h3>Groups</h3><span><button data-a="import">Import shared</button> <button data-a="newgroup">＋ Group</button></span></div><div class="card">${S.groups.map(g => `<button class="row" data-a="open" data-id="${g.id}">${avatar(g.name)}<span class="grow"><b>${esc(g.name)}</b><span class="stack">${members(g).slice(0, 5).map(i => avatar(S.people[i]?.name || '?')).join('')}</span></span>${balText(nets(live(g.id))[S.me] || 0)}</button>`).join('')}</div>`;
   },
   group(g) {
     const n = nets(live(g.id)), d = debts(g).map(x => ({ ...x, gid: g.id }));
-    return `<div class="bar"><button data-a="back">← Groups</button><span>${g.id === 'direct' ? '' : `<button data-a="invite">Invite</button> <button data-a="editgroup">Edit</button> <button data-a="share">File</button> `}<button data-a="csv">CSV</button></span></div><h2>${esc(g.name)}</h2>${g.sync ? '<small id="live"></small>' : ''}<label class="check"><input type="checkbox" id="simp" ${g.simplify ? 'checked' : ''}> Simplify debts (fewest payments)</label><h3>Balances</h3><div class="card">${members(g).map(m => `<div class="row"><span class="grow">${esc(name(m))}</span>${balText(n[m] || 0)}</div>`).join('')}</div>${d.length ? '<h3>Who pays whom</h3><div class="card">' + d.map(debtRow).join('') + '</div>' : ''}<h3>Expenses</h3>${search()}<div class="card" id="list">${expList(g.id)}</div>`;
+    return `<div class="bar"><button data-a="back">← Groups</button><span>${g.id === 'direct' ? '' : `<button data-a="invite">Invite</button> <button data-a="editgroup">Edit</button> <button data-a="share">File</button> `}<button data-a="csv">CSV</button></span></div><h2>${esc(g.name)}</h2>${g.sync ? '<small id="live"></small>' : ''}<label class="check"><input type="checkbox" id="simp" ${g.simplify ? 'checked' : ''}> Simplify debts (fewest payments)</label><h3>Balances</h3><div class="card">${members(g).map(m => `<div class="row">${avatar(S.people[m]?.name || '?')}<span class="grow"><b>${esc(name(m))}</b></span>${balText(n[m] || 0)}</div>`).join('')}</div>${d.length ? '<h3>Who pays whom</h3><div class="card">' + d.map(debtRow).join('') + '</div>' : ''}<h3>Expenses</h3>${search()}<div class="card" id="list">${expList(g.id)}</div>`;
   },
   friends() {
     const b = friendBal(), f = Object.values(S.people).filter(p => p.id !== S.me);
-    return `<div class="bar"><h3>Friends</h3><button data-a="person">＋ Friend</button></div><p class="muted">Adding a name here does not connect their phone. To share expenses live, open a group, tap Invite and send the link.</p><div class="card">${f.length ? f.map(p => `<div class="row"><span class="avatar">${esc(p.name[0])}</span><button class="grow link" data-a="person" data-id="${p.id}"><b>${esc(p.name)}</b><small>${p.user ? '@' + esc(p.user) : 'tap to add username'}${p.upi ? ' · ' + esc(p.upi) : ''}</small></button>${b[p.id] ? (b[p.id] > 0 ? `<b class="pos">owes you ${money(b[p.id])}</b><button data-a="remind" data-id="${p.id}">Remind</button>` : `<b class="neg">you owe ${money(-b[p.id])}</b>`) : '<span class="muted">settled</span>'}</div>`).join('') : '<p class="empty">Add your first friend.</p>'}</div>`;
+    return `<div class="bar"><h3>Friends</h3><button data-a="person">＋ Friend</button></div><p class="muted">Adding a name here does not connect their phone. To share expenses live, open a group, tap Invite and send the link.</p><div class="card">${f.length ? f.map(p => `<div class="row">${avatar(p.name)}<button class="grow link" data-a="person" data-id="${p.id}"><b>${esc(p.name)}</b><small>${p.user ? '@' + esc(p.user) : 'tap to add username'}${p.upi ? ' · ' + esc(p.upi) : ''}</small></button>${b[p.id] ? (b[p.id] > 0 ? `<b class="pos">owes you ${money(b[p.id])}</b><button data-a="remind" data-id="${p.id}">Remind</button>` : `<b class="neg">you owe ${money(-b[p.id])}</b>`) : '<span class="muted">settled</span>'}</div>`).join('') : '<p class="empty">Add your first friend.</p>'}</div>`;
   },
   stats() {
     const l = live().filter(e => e.cat !== 'Payment');
