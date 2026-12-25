@@ -60,7 +60,13 @@ const allDebts = () => S.groups.flatMap(g => debts(g).map(d => ({ ...d, gid: g.i
 function friendBal() { const b = {}; for (const d of allDebts()) { if (d.to === S.me) b[d.from] = (b[d.from] || 0) + d.amt; if (d.from === S.me) b[d.to] = (b[d.to] || 0) - d.amt; } return b; }
 
 /* ---------- helpers ---------- */
-const name = id => id === S.me ? 'You' : S.people[id]?.name || 'Unknown';
+const name = id => { if (id === S.me) return 'You'; const p = S.people[id]; if (!p) return 'Unknown'; return p.user && Object.values(S.people).some(x => x !== p && x.name === p.name) ? `${p.name} (@${short(p.user)})` : p.name; };
+const clean = u => String(u).trim().replace(/^@/, '').toLowerCase();
+const badBase = u => /^[a-z0-9_.]{3,20}$/.test(u) ? '' : 'Username needs 3-20 letters, numbers, _ or .';
+const badUser = u => /^[a-z0-9_.]{3,20}#[a-z0-9]{16}$/.test(u) ? '' : 'Enter the full ID, like rahul#k7m2qx9d4hjt6wpa';
+const tagged = u => u + '#' + [...crypto.getRandomValues(new Uint8Array(16))].map(x => 'abcdefghjkmnpqrstuvwxyz23456789x'[x % 32]).join('');
+const base = u => u.split('#')[0], short = u => u.replace(/(#.{4}).+/, '$1…');
+const byUser = u => Object.values(S.people).find(p => p.user === u);
 const group = id => S.groups.find(g => g.id === id);
 const members = g => g.id === 'direct' ? Object.keys(S.people) : g.members;
 const log = t => { S.log.unshift({ t: Date.now(), text: t }); S.log.length = Math.min(S.log.length, 1000); };
@@ -109,7 +115,7 @@ const VIEWS = {
   },
   friends() {
     const b = friendBal(), f = Object.values(S.people).filter(p => p.id !== S.me);
-    return `<div class="bar"><h3>Friends</h3><button data-a="person">＋ Friend</button></div><p class="muted">Adding a name here does not connect their phone. To share expenses live, open a group, tap Invite and send them the link.</p><div class="card">${f.length ? f.map(p => `<div class="row"><span class="avatar">${esc(p.name[0])}</span><button class="grow link" data-a="person" data-id="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.upi || 'tap to edit')}</small></button>${b[p.id] ? (b[p.id] > 0 ? `<b class="pos">owes you ${money(b[p.id])}</b><button data-a="remind" data-id="${p.id}">Remind</button>` : `<b class="neg">you owe ${money(-b[p.id])}</b>`) : '<span class="muted">settled</span>'}</div>`).join('') : '<p class="empty">Add your first friend.</p>'}</div>`;
+    return `<div class="bar"><h3>Friends</h3><button data-a="person">＋ Friend</button></div><p class="muted">Adding a name here does not connect their phone. To share expenses live, open a group, tap Invite and send the link.</p><div class="card">${f.length ? f.map(p => `<div class="row"><span class="avatar">${esc(p.name[0])}</span><button class="grow link" data-a="person" data-id="${p.id}"><b>${esc(p.name)}</b><small>${p.user ? '@' + esc(p.user) : 'tap to add username'}${p.upi ? ' · ' + esc(p.upi) : ''}</small></button>${b[p.id] ? (b[p.id] > 0 ? `<b class="pos">owes you ${money(b[p.id])}</b><button data-a="remind" data-id="${p.id}">Remind</button>` : `<b class="neg">you owe ${money(-b[p.id])}</b>`) : '<span class="muted">settled</span>'}</div>`).join('') : '<p class="empty">Add your first friend.</p>'}</div>`;
   },
   stats() {
     const l = live().filter(e => e.cat !== 'Payment');
@@ -118,7 +124,7 @@ const VIEWS = {
     return `<h3>Your share by category</h3><div class="card pad">${bars(by(e => e.cat).sort((a, b) => b[1] - a[1]))}</div><h3>By month</h3><div class="card pad">${bars(by(e => e.date.slice(0, 7)).sort((a, b) => b[0].localeCompare(a[0])))}</div>`;
   },
   more() {
-    return `<h3>Profile</h3><div class="card"><button class="row" data-a="person" data-id="${S.me}">Your name and UPI ID: ${esc(S.people[S.me].name)}</button><div class="row"><span class="grow">Home currency</span><select id="base" ${S.expenses.length ? 'disabled' : ''}>${opts(CURS, S.base)}</select></div><button class="row" data-a="pin">${KEY ? 'Change or remove PIN' : 'Set a PIN (encrypts your data)'}</button>${KEY ? '<button class="row" data-a="lock">Lock now</button>' : ''}</div><h3>Your data</h3><div class="card"><button class="row" data-a="backup">Download full backup</button><button class="row" data-a="restore">Restore backup</button><button class="row" data-a="csv">Export all as CSV</button><button class="row" data-a="import">Import a friend's shared group</button><button class="row neg" data-a="wipe">Erase everything on this device</button></div><p class="muted">Data lives only in this browser. Clearing site data deletes it, so download a backup now and then.</p><h3>Activity</h3><div class="card">${S.log.slice(0, 100).map(x => `<div class="row"><span class="grow">${esc(x.text)}<small>${new Date(x.t).toLocaleString('en-IN')}</small></span></div>`).join('') || '<p class="empty">Nothing yet.</p>'}</div>`;
+    return `<h3>Profile</h3><div class="card"><button class="row" data-a="person" data-id="${S.me}">Your name and UPI ID: ${esc(S.people[S.me].name)}</button><button class="row" data-a="copyid"><span class="grow">Copy my ID<small>${esc(S.people[S.me].user)}</small></span></button><div class="row"><span class="grow">Home currency</span><select id="base" ${S.expenses.length ? 'disabled' : ''}>${opts(CURS, S.base)}</select></div><button class="row" data-a="pin">${KEY ? 'Change or remove PIN' : 'Set a PIN (encrypts your data)'}</button>${KEY ? '<button class="row" data-a="lock">Lock now</button>' : ''}</div><h3>Your data</h3><div class="card"><button class="row" data-a="backup">Download full backup</button><button class="row" data-a="restore">Restore backup</button><button class="row" data-a="csv">Export all as CSV</button><button class="row" data-a="import">Import a friend's shared group</button><button class="row neg" data-a="wipe">Erase everything on this device</button></div><p class="muted">Data lives only in this browser. Clearing site data deletes it, so download a backup now and then.</p><h3>Activity</h3><div class="card">${S.log.slice(0, 100).map(x => `<div class="row"><span class="grow">${esc(x.text)}<small>${new Date(x.t).toLocaleString('en-IN')}</small></span></div>`).join('') || '<p class="empty">Nothing yet.</p>'}</div>`;
   }
 };
 function render() {
@@ -133,7 +139,7 @@ function render() {
 /* ---------- expense form ---------- */
 function expenseForm(old, preset) {
   const e = old || { id: uid(), gid: preset || S.groups.find(g => g.id !== 'direct')?.id || 'direct', desc: '', orig: 0, cur: S.base, rate: 1, cat: 'Food', date: today(), type: 'equal', vals: {}, items: [], note: '', repeat: '', receipt: '' };
-  if (Object.keys(S.people).length < 2) return alert('Add a friend first (Friends tab).');
+  if (Object.keys(S.people).length < 2) return alert('Invite a friend to a group first.');
   const payers = old ? Object.keys(e.opay) : [S.me];
   let items = structuredClone(e.items || []), receipt = e.receipt;
   modal(old ? 'Edit expense' : 'Add expense', `
@@ -238,20 +244,24 @@ function recur() {
 }
 
 /* ---------- people, groups, settling ---------- */
+const nameFields = p => { const [a = '', ...b] = (p.name || '').split(' '); return `<label>First name<input name="fn" required maxlength="20" value="${esc(p.first || a)}"></label><label>Last name<input name="ln" required maxlength="20" value="${esc(p.last || b.join(' '))}"></label>`; };
+const readName = f => { const first = f.fn.value.trim(), last = f.ln.value.trim(); return first && last ? { first, last, name: `${first} ${last}`, named: Date.now() } : null; };
 function personForm(id) {
   const p = S.people[id] || { id: uid(), name: '', upi: '' };
   const used = S.expenses.some(e => !e.deleted && (e.shares[id] !== undefined || e.payers[id] !== undefined)) || S.groups.some(g => g.members.includes(id));
-  modal(S.people[id] ? 'Edit person' : 'Add friend', `<label>Name<input name="n" required maxlength="40" value="${esc(p.name)}"></label><label>UPI ID (optional)<input name="u" maxlength="80" value="${esc(p.upi)}"></label>${S.people[id] && id !== S.me && !used ? '<button type="button" class="neg" id="rm">Remove friend</button>' : ''}`,
-    f => { if (!f.n.value.trim()) return 'Enter a name.'; S.people[p.id] = { ...p, name: f.n.value.trim(), upi: f.u.value.trim() }; save(); },
+  modal(S.people[id] ? 'Edit person' : 'Add friend', `${nameFields(p)}<label>Username<input name="un" required maxlength="37" autocapitalize="none" value="${esc(p.user)}" ${id === S.me ? 'readonly' : ''}></label><label>UPI ID (optional)<input name="u" maxlength="80" value="${esc(p.upi)}"></label>${S.people[id] && id !== S.me && !used ? '<button type="button" class="neg" id="rm">Remove friend</button>' : ''}`,
+    f => { const nm = readName(f); if (!nm) return 'Enter first and last name.'; const un = clean(f.un.value); if (badUser(un)) return badUser(un); if (byUser(un) && byUser(un).id !== p.id) return 'That username is already taken by someone in your list.'; S.people[p.id] = { ...p, user: un, ...nm, upi: f.u.value.trim() }; save(); },
     f => { const r = $('#rm', f); if (r) r.onclick = () => { delete S.people[id]; save(); $('#dlg').close(); render(); }; });
 }
 function groupForm(g) {
   const others = Object.values(S.people).filter(p => p.id !== S.me);
-  modal(g ? 'Edit group' : 'New group', `<label>Group name<input name="n" required maxlength="40" value="${esc(g?.name)}"></label><p>Members (you are included)</p>${others.map(p => `<label class="check"><input type="checkbox" name="m" value="${p.id}" ${g?.members.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}<label>Add new people (comma separated)<input name="x" placeholder="Asha, Ravi"></label>${g ? '<button type="button" class="neg" id="rm">Delete group</button>' : ''}`,
+  modal(g ? 'Edit group' : 'New group', `<label>Group name<input name="n" required maxlength="40" value="${esc(g?.name)}"></label><p>Members (you are included)</p>${others.map(p => `<label class="check"><input type="checkbox" name="m" value="${p.id}" ${g?.members.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}${p.user ? ' <span class="muted">@' + esc(short(p.user)) + '</span>' : ''}</label>`).join('')}<label>Optional: add by full ID. Or just save and share the link<input name="x" placeholder="Paste full IDs: asha#…, ravi#…" autocapitalize="none"></label>${g ? '<button type="button" class="neg" id="rm">Delete group</button>' : ''}`,
     f => {
       const ids = $$('[name=m]:checked', f).map(i => i.value);
-      for (const n of f.x.value.split(',').map(s => s.trim()).filter(Boolean)) { const id = uid(); S.people[id] = { id, name: n.slice(0, 40), upi: '' }; ids.push(id); }
-      if (!f.n.value.trim() || !ids.length) return 'Enter a name and at least one member.';
+      const typed = [...new Set(f.x.value.split(',').map(clean).filter(Boolean))];
+      for (const u of typed) { if (badUser(u)) return `@${u}: ${badUser(u)}`; if (u === S.people[S.me].user) return 'You are already in the group.'; }
+      for (const u of typed) { let p = byUser(u); if (!p) { const id = uid(); p = S.people[id] = { id, name: base(u), user: u, upi: '' }; } if (!ids.includes(p.id)) ids.push(p.id); }
+      if (!f.n.value.trim()) return 'Enter a group name.';
       if (g && live(g.id).some(e => [...Object.keys(e.shares), ...Object.keys(e.payers)].some(k => k !== S.me && !ids.includes(k)))) return 'Someone with expenses here cannot be removed.';
       const n = { id: g?.id || uid(), name: f.n.value.trim(), members: [S.me, ...ids], simplify: g ? g.simplify : true, def: g?.def || null, upd: Date.now() };
       if (g) Object.assign(g, n); else { S.groups.push(n); view.gid = n.id; }
@@ -315,6 +325,7 @@ const ACT = {
   person: d => personForm(d.id),
   settle,
   share: () => share(group(view.gid)),
+  copyid: () => navigator.clipboard.writeText(S.people[S.me].user).then(() => toast('ID copied. Send it to your friend')),
   invite: () => invite(group(view.gid)),
   import: () => pickFile(importGroup),
   csv: () => csv(view.tab === 'groups' ? view.gid : null),
@@ -337,8 +348,13 @@ function start() {
   if (recur()) save();
   navigator.storage?.persist?.();
   render();
-  syncStart();
+  const p = S.people[S.me];
+  if (p.user && !p.user.includes('#')) { p.user = tagged(p.user); save(); render(); }
+  if (p.first && p.last && p.user) return syncStart();
+  modal('Complete your profile', nameFields(p), f => { const nm = readName(f); if (!nm) return 'Enter first and last name.'; Object.assign(p, nm); p.user ||= tagged(autoUser(p.name)); save(); $('#dlg').oncancel = null; setTimeout(syncStart); });
+  $('#dlg [data-x]').hidden = true; $('#dlg').oncancel = e => e.preventDefault();
 }
+const autoUser = n => (n.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 17) + 'usr').slice(0, 20);
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   const rec = await idb('readonly', s => s.get('state'));
@@ -351,9 +367,11 @@ function start() {
       try { const key = await derive(f.p.value, rec.salt); S = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: rec.iv }, key, rec.enc))); KEY = key; SALT = rec.salt; start(); }
       catch { $('.err', f).textContent = 'Wrong PIN.'; }
     } else {
-      const n = f.n.value.trim(); if (!n) return;
+      const nm = readName(f); if (!nm) return;
+      const u = clean(f.u.value) || autoUser(nm.name);
+      if (badBase(u)) return alert(badBase(u));
       const me = uid();
-      S = { me, base: 'INR', people: { [me]: { id: me, name: n, upi: '' } }, groups: [{ id: 'direct', name: 'Non-group', members: [], simplify: false, upd: 0 }], expenses: [], log: [] };
+      S = { me, base: 'INR', people: { [me]: { id: me, ...nm, user: tagged(u), upi: '' } }, groups: [{ id: 'direct', name: 'Non-group', members: [], simplify: false, upd: 0 }], expenses: [], log: [] };
       await save(); start();
     }
   };
