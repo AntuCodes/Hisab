@@ -57,7 +57,9 @@ function received(l, m, secret) {
     const before = payload(g);
     mergeGroup(d, d.people.find(p => same(p, S.people[S.me]))?.id);
     l.last = payload(g);
-    if (l.last !== before) { recur(); save(); render(); }
+    const dropped = !g.members.includes(S.me);
+    if (dropped) { g.members.push(S.me); g.upd = Date.now(); }
+    if (dropped || l.last !== before) { recur(); save(); render(); }
   }
   if (m.hello) send(l, l.last = payload(g));
 }
@@ -82,13 +84,15 @@ function status() {
 async function invite(g) {
   if (!g.sync) { g.sync = b64(crypto.getRandomValues(new Uint8Array(32))); save(); await connect(g.sync, received); render(); }
   const url = `${location.origin}/#join=${g.sync}`;
-  modal('Invite friends', `<p>Send this link only to group members. Anyone with it can see and edit this group.</p><input readonly value="${url}"><button type="button" class="primary" id="sh">Share link</button><small class="muted">Keep Hisaab open while your friend joins.</small>`, null,
-    f => $('#sh', f).onclick = () => navigator.share ? navigator.share({ title: g.name, url }).catch(() => {}) : navigator.clipboard.writeText(url).then(() => toast('Link copied')));
+  const show = () => modal('Invite friends', `<p>Send this link only to group members. Keep Hisaab open while they join.</p><input readonly value="${url}">`, null);
+  if (navigator.share) navigator.share({ title: g.name, url }).catch(e => e.name === 'AbortError' || show());
+  else navigator.clipboard.writeText(url).then(() => toast('Invite link copied. Send it to your friends')).catch(show);
 }
 function join() {
-  const secret = location.hash.match(/^#join=([\w-]{43})$/)?.[1];
-  if (!secret) return;
+  if (!location.hash.startsWith('#join=')) return;
+  const secret = location.hash.match(/^#join=([\w-]{43})(\.|$)/)?.[1];
   const done = () => history.replaceState(null, '', location.pathname);
+  if (!secret) { done(); return alert('This invite link is incomplete. Ask for a new one.'); }
   const have = S.groups.find(g => g.sync === secret);
   if (have) { done(); view = { tab: 'groups', gid: have.id, q: '' }; return render(); }
   if (links.has(secret)) return;
@@ -96,26 +100,32 @@ function join() {
   connect(secret, (l, m) => {
     if (S.groups.some(g => g.sync === secret)) return received(l, m, secret);
     const d = m.hello ? m.state : m;
-    if (!d || $('#dlg [name=w]') && $('#dlg').open || !safe(d)) return;
+    if (!d || !safe(d) || $('#dlg [name=fn]') && $('#dlg').open) return;
+    const me = d.people.find(p => p.user === S.people[S.me].user);
     if (d.base !== S.base) { if (S.expenses.length) return alert(`This group uses ${d.base}, but you use ${S.base}.`); S.base = d.base; }
-    modal('Which one is you?', `<label>Choose your name<select name="w">${opts([...d.people.map(p => [p.id, String(p.name)]), ['', 'I am not in the list']])}</select></label>`, f => {
-      const me = f.w.value;
-      mergeGroup(d, me);
-      const g = group(d.group.id); g.sync = secret;
-      if (!g.members.includes(S.me)) { g.members.push(S.me); g.upd = Date.now(); }
-      l.joining = false; done(); view = { tab: 'groups', gid: g.id, q: '' }; log(`Joined group "${g.name}"`); save();
-    });
+    const mine = S.people[S.me];
+    if (d.people.some(p => p.user !== mine.user && String(p.name).toLowerCase() === mine.name.toLowerCase()))
+      return modal('Name already taken', `<p>Someone in this group is already called ${esc(mine.name)}. Change yours, for example add a nickname to the last name.</p>${nameFields(mine)}`, f => { const nm = readName(f); if (!nm || nm.name.toLowerCase() === mine.name.toLowerCase()) return 'Enter a different name.'; Object.assign(mine, nm); save(); l.open(); setTimeout(() => modal('Joining group', '<p>Just a moment…</p>')); });
+    mergeGroup(d, me?.id);
+    const g = group(d.group.id); g.sync = secret;
+    if (!g.members.includes(S.me)) { g.members.push(S.me); g.upd = Date.now(); }
+    l.joining = false; done(); view = { tab: 'groups', gid: g.id, q: '' };
+    log(`Joined group "${g.name}"`); save(); $('#dlg').close(); render();
+    toast(`Joined ${g.name}`);
   });
   links.get(secret).joining = true;
 }
 const keys = p => [p.id, ...(p.aka || [])];
-const same = (a, b) => keys(a).some(k => keys(b).includes(k));
+const same = (a, b) => keys(a).some(k => keys(b).includes(k)) || !!a.user?.includes('#') && a.user === b.user;
 function mergeGroup(d, meId) {
   const map = {};
   for (const p of d.people) {
     let local = p.id === meId ? S.people[S.me] : Object.values(S.people).find(x => same(x, p));
-    if (!local) local = S.people[p.id] = { id: p.id, name: String(p.name), upi: String(p.upi || ''), aka: [] };
+    if (!local) local = S.people[p.id] = { id: p.id, name: String(p.name), user: String(p.user || ''), upi: String(p.upi || ''), aka: [] };
     local.aka = [...new Set([...(local.aka || []), ...keys(p)])].filter(k => k !== local.id);
+    if (p.user && !local.user?.includes('#')) local.user = String(p.user);
+    if (p.user && local.name === local.user.split('#')[0]) local.name = String(p.name);
+    if ((p.named || 0) > (local.named || 0)) Object.assign(local, { name: String(p.name), first: String(p.first || ''), last: String(p.last || ''), named: p.named });
     if (!local.upi && p.upi) local.upi = String(p.upi);
     map[p.id] = local.id;
   }
