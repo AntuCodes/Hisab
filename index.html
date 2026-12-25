@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hisaab: split expenses privately</title>
+<meta name="description" content="Track and split expenses with friends. Data stays on your device.">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="gate" hidden>
+  <form class="card pad">
+    <img src="icon.svg" width="64" height="64" alt="">
+    <h1>Hisaab</h1>
+    <p>Split expenses with friends. Your data never leaves this device.</p>
+    <input name="n" placeholder="Your name" required maxlength="40" autofocus>
+    <button class="primary">Get started</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <header class="top"><img src="icon.svg" width="28" height="28" alt=""> Hisaab</header>
+  <main id="main"></main>
+  <button class="fab" data-a="add" aria-label="Add expense">＋</button>
+  <nav>
+    <button data-tab="home">🏠<span>Home</span></button>
+    <button data-tab="groups">👥<span>Groups</span></button>
+    <button data-tab="friends">🤝<span>Friends</span></button>
+    <button data-tab="stats">📊<span>Charts</span></button>
+    <button data-tab="more">⚙️<span>More</span></button>
+  </nav>
+</div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script src="sync.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
