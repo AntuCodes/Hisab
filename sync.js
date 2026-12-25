@@ -20,11 +20,13 @@ async function connect(secret, onData) {
   links.set(secret, l);
   l.key = await crypto.subtle.importKey('raw', await hash('key:' + secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
   const room = [...await hash('room:' + secret)].map(x => x.toString(16).padStart(2, '0')).join('');
-  const open = () => {
+  const open = l.open = () => {
     if (l.closed) return;
+    clearTimeout(l.retry);
+    if (l.ws) { l.ws.onclose = l.ws.onmessage = l.ws.onopen = null; l.ws.close(); }
     const ws = l.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/?room=${room}`);
     ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { const g = S.groups.find(x => x.sync === secret); send(l, g ? '{"hello":1,"state":' + payload(g) + '}' : '{"hello":1}'); };
+    ws.onopen = () => hello(l, secret);
     ws.onmessage = async ev => {
       if (typeof ev.data === 'string') { l.online = JSON.parse(ev.data).n; return status(); }
       try {
@@ -33,10 +35,20 @@ async function connect(secret, onData) {
         onData(l, m, secret);
       } catch (e) { console.warn('Ignored a bad message'); }
     };
-    ws.onclose = () => { l.online = 0; status(); setTimeout(open, 3000); };
+    ws.onclose = () => { l.online = 0; status(); l.retry = setTimeout(open, 3000); };
   };
   open();
 }
+function hello(l, secret) {
+  const g = S.groups.find(x => x.sync === secret);
+  send(l, g ? '{"hello":1,"state":' + payload(g) + '}' : '{"hello":1}');
+}
+// phones freeze background tabs: reconnect on return, and re-compare every 10s while open
+const reconnect = () => { if (!document.hidden) links.forEach(l => l.open?.()); };
+document.addEventListener('visibilitychange', reconnect);
+addEventListener('online', reconnect);
+addEventListener('pageshow', e => e.persisted && reconnect());
+setInterval(() => { if (!document.hidden) links.forEach(hello); }, 10000);
 function received(l, m, secret) {
   const g = S.groups.find(x => x.sync === secret);
   if (!g) return;
@@ -84,9 +96,8 @@ function join() {
   connect(secret, (l, m) => {
     if (S.groups.some(g => g.sync === secret)) return received(l, m, secret);
     const d = m.hello ? m.state : m;
-    if (!d || l.asked || !safe(d)) return;
+    if (!d || $('#dlg [name=w]') && $('#dlg').open || !safe(d)) return;
     if (d.base !== S.base) { if (S.expenses.length) return alert(`This group uses ${d.base}, but you use ${S.base}.`); S.base = d.base; }
-    l.asked = true;
     modal('Which one is you?', `<label>Choose your name<select name="w">${opts([...d.people.map(p => [p.id, String(p.name)]), ['', 'I am not in the list']])}</select></label>`, f => {
       const me = f.w.value;
       mergeGroup(d, me);
