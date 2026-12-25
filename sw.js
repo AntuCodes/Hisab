@@ -1,4 +1,4 @@
-const C = 'hisaab-v9', FILES = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'manifest.json', 'icon.svg'];
+const C = 'hisaab-v11', FILES = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'manifest.json', 'icon.svg'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 // network first, so updates show up; cache when offline
