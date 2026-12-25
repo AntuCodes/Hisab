@@ -105,11 +105,11 @@ const VIEWS = {
   },
   group(g) {
     const n = nets(live(g.id)), d = debts(g).map(x => ({ ...x, gid: g.id }));
-    return `<div class="bar"><button data-a="back">← Groups</button><span>${g.id === 'direct' ? '' : `<button data-a="invite">${g.sync ? 'Invite' : 'Go live'}</button> <button data-a="editgroup">Edit</button> <button data-a="share">File</button> `}<button data-a="csv">CSV</button></span></div><h2>${esc(g.name)}</h2>${g.sync ? '<small id="live"></small>' : ''}<label class="check"><input type="checkbox" id="simp" ${g.simplify ? 'checked' : ''}> Simplify debts (fewest payments)</label><h3>Balances</h3><div class="card">${members(g).map(m => `<div class="row"><span class="grow">${esc(name(m))}</span>${balText(n[m] || 0)}</div>`).join('')}</div>${d.length ? '<h3>Who pays whom</h3><div class="card">' + d.map(debtRow).join('') + '</div>' : ''}<h3>Expenses</h3>${search()}<div class="card" id="list">${expList(g.id)}</div>`;
+    return `<div class="bar"><button data-a="back">← Groups</button><span>${g.id === 'direct' ? '' : `<button data-a="invite">Invite</button> <button data-a="editgroup">Edit</button> <button data-a="share">File</button> `}<button data-a="csv">CSV</button></span></div><h2>${esc(g.name)}</h2>${g.sync ? '<small id="live"></small>' : ''}<label class="check"><input type="checkbox" id="simp" ${g.simplify ? 'checked' : ''}> Simplify debts (fewest payments)</label><h3>Balances</h3><div class="card">${members(g).map(m => `<div class="row"><span class="grow">${esc(name(m))}</span>${balText(n[m] || 0)}</div>`).join('')}</div>${d.length ? '<h3>Who pays whom</h3><div class="card">' + d.map(debtRow).join('') + '</div>' : ''}<h3>Expenses</h3>${search()}<div class="card" id="list">${expList(g.id)}</div>`;
   },
   friends() {
     const b = friendBal(), f = Object.values(S.people).filter(p => p.id !== S.me);
-    return `<div class="bar"><h3>Friends</h3><button data-a="person">＋ Friend</button></div><div class="card">${f.length ? f.map(p => `<div class="row"><span class="avatar">${esc(p.name[0])}</span><button class="grow link" data-a="person" data-id="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.upi || 'tap to edit')}</small></button>${b[p.id] ? (b[p.id] > 0 ? `<b class="pos">owes you ${money(b[p.id])}</b><button data-a="remind" data-id="${p.id}">Remind</button>` : `<b class="neg">you owe ${money(-b[p.id])}</b>`) : '<span class="muted">settled</span>'}</div>`).join('') : '<p class="empty">Add your first friend.</p>'}</div>`;
+    return `<div class="bar"><h3>Friends</h3><button data-a="person">＋ Friend</button></div><p class="muted">Adding a name here does not connect their phone. To share expenses live, open a group, tap Invite and send them the link.</p><div class="card">${f.length ? f.map(p => `<div class="row"><span class="avatar">${esc(p.name[0])}</span><button class="grow link" data-a="person" data-id="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.upi || 'tap to edit')}</small></button>${b[p.id] ? (b[p.id] > 0 ? `<b class="pos">owes you ${money(b[p.id])}</b><button data-a="remind" data-id="${p.id}">Remind</button>` : `<b class="neg">you owe ${money(-b[p.id])}</b>`) : '<span class="muted">settled</span>'}</div>`).join('') : '<p class="empty">Add your first friend.</p>'}</div>`;
   },
   stats() {
     const l = live().filter(e => e.cat !== 'Payment');
@@ -137,7 +137,7 @@ function expenseForm(old, preset) {
   const payers = old ? Object.keys(e.opay) : [S.me];
   let items = structuredClone(e.items || []), receipt = e.receipt;
   modal(old ? 'Edit expense' : 'Add expense', `
-  <label>Group<select name="gid">${opts(S.groups.map(g => [g.id, g.name]), e.gid)}</select></label>
+  <label>Group<select name="gid">${opts(S.groups.map(g => [g.id, g.id === 'direct' ? 'Non-group (this device only)' : g.name]), e.gid)}</select></label>
   <label>Description<input name="desc" required maxlength="120" value="${esc(e.desc)}"></label>
   <div class="two"><label>Amount<input name="amt" type="number" step="0.01" min="0.01" required inputmode="decimal" value="${e.orig ? e.orig / 100 : ''}"></label><label>Currency<select name="cur">${opts(CURS, e.cur)}</select></label></div>
   <div class="two" id="fx"><label>1 unit = ? ${S.base}<input name="rate" type="number" step="any" min="0" value="${e.rate}"></label><button type="button" id="getrate">Fetch today's rate</button></div>
@@ -256,6 +256,7 @@ function groupForm(g) {
       const n = { id: g?.id || uid(), name: f.n.value.trim(), members: [S.me, ...ids], simplify: g ? g.simplify : true, def: g?.def || null, upd: Date.now() };
       if (g) Object.assign(g, n); else { S.groups.push(n); view.gid = n.id; }
       log(`${g ? 'Updated' : 'Created'} group "${n.name}"`); save();
+      if (!g) setTimeout(() => invite(group(n.id)));
     },
     f => { const r = $('#rm', f); if (r) r.onclick = () => { if (!confirm('Delete this group and all its expenses?')) return; live(g.id).forEach(e => Object.assign(e, { deleted: true, receipt: '', repeat: '', upd: Date.now() })); S.groups = S.groups.filter(x => x !== g); view.gid = null; save(); $('#dlg').close(); render(); }; });
 }
