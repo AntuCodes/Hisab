@@ -1,10 +1,6 @@
 # Hisaab
 Split expenses with friends. All data stays in your browser.
 
-## Deploy free on Render
-1. Upload all files to the root of a GitHub repo.
-2. On render.com: New > Web Service > connect the repo.
-3. Runtime: Node. Build: `npm install`. Start: `npm start`. Instance: Free.
 
 ## Live sync
 Open a group > Go live > share the link. Changes are end-to-end encrypted and relayed, never stored.
